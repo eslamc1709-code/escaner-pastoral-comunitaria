@@ -69,7 +69,26 @@ async function restaurarSesionActivaSiHay_() {
   await descargarMarcadosDeSesion_();
   renderizarRoster_();
   sincronizarCola_(1000);
+  iniciarRefrescoMarcados_();
   return true;
+}
+
+// Mientras se está escaneando, se vuelve a preguntar al servidor cada 12s
+// quién más ya quedó marcado — así, si otro celular (otro guía apoyando en
+// la misma sesión) marca a alguien, este celular lo sabe en segundos y dos
+// celulares no se ofrecen a marcar a la misma persona por una carrera entre
+// "ya lo marcaron" y "todavía no me entero".
+var temporizadorRefrescoMarcados_ = null;
+function iniciarRefrescoMarcados_() {
+  detenerRefrescoMarcados_();
+  temporizadorRefrescoMarcados_ = setInterval(async function () {
+    await descargarMarcadosDeSesion_();
+    renderizarRoster_(document.getElementById('campo-buscar-apellido').value);
+  }, 12000);
+}
+function detenerRefrescoMarcados_() {
+  clearInterval(temporizadorRefrescoMarcados_);
+  temporizadorRefrescoMarcados_ = null;
 }
 
 function mostrarVista(id) {
@@ -257,6 +276,7 @@ async function entrarAEscanear_(sesionId, tituloSesion) {
   renderizarRoster_();
   mostrarVista('vista-escaner');
   sincronizarCola_(1000);
+  iniciarRefrescoMarcados_();
 }
 
 async function descargarListaDeSeccion_() {
@@ -284,7 +304,15 @@ async function descargarListaDeSeccion_() {
 async function descargarMarcadosDeSesion_() {
   try {
     var resultado = await llamarBackend_({ action: 'real_marcados_sesion', token: estado.token, grupo_id: estado.grupoId, seccion_id: estado.seccionId, sesion_id: estado.sesionId });
-    if (resultado.ok) estado.marcados = resultado.marcados;
+    if (resultado.ok) {
+      // Se SUMA a lo que ya había (nunca se reemplaza): si este mismo
+      // celular marcó a alguien hace instantes y todavía no hay señal para
+      // confirmarlo con el servidor, no debe reaparecer como "pendiente"
+      // solo porque el servidor aún no lo sabe.
+      resultado.marcados.forEach(function (personaId) {
+        if (estado.marcados.indexOf(personaId) === -1) estado.marcados.push(personaId);
+      });
+    }
   } catch (err) {
     // sin señal: se queda con lo que ya tenía
   }
@@ -543,6 +571,7 @@ document.getElementById('boton-cerrar-seccion').addEventListener('click', async 
     }
     mostrarEstadoGeneral('Sección cerrada.');
     borrarSesionActiva_();
+    detenerRefrescoMarcados_();
     mostrarVista('vista-abrir-sesion');
   } catch (err) {
     mensaje.textContent = 'Necesitas señal para cerrar la sección.';
@@ -551,6 +580,7 @@ document.getElementById('boton-cerrar-seccion').addEventListener('click', async 
 
 document.getElementById('boton-salir').addEventListener('click', async function () {
   detenerCamara_();
+  detenerRefrescoMarcados_();
   try {
     await llamarBackend_({ action: 'real_logout', token: estado.token });
   } catch (err) {
