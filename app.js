@@ -21,14 +21,55 @@ var estado = {
   seccionId: null, // '' para coordinador en actividad conjunta, null si no aplica
   anio: null,
   sesionId: null,
+  tituloSesion: '',
   roster: [], // [{personaId, nombre}], descargado con señal
-  escaneoPendiente: null, // {personaId, nombre, horaMarcaIso}
+  marcados: [], // personaId de quien ya tiene marca en esta sesión (servidor + optimista)
+  verificandoCarne: false, // solo mientras espera la respuesta de real_verificar_carne
+  ultimoQrLeido: null,
+  ultimoQrLeidoEn: 0,
   camaraActiva: false,
   stream: null
 };
 
 function endpointUrl_() {
   return localStorage.getItem('endpoint_url') || '';
+}
+
+// --- Sesión activa persistida: para no perder "abrir sesión" si refrescan
+// la página sin querer (se guarda recién al abrir sesión, se borra al
+// cerrar sección o salir) ---
+
+function guardarSesionActiva_() {
+  localStorage.setItem('sesion_activa', JSON.stringify({
+    token: estado.token, nombre: estado.nombre, grupoId: estado.grupoId,
+    seccionId: estado.seccionId, anio: estado.anio, sesionId: estado.sesionId,
+    tituloSesion: estado.tituloSesion
+  }));
+}
+
+function borrarSesionActiva_() {
+  localStorage.removeItem('sesion_activa');
+}
+
+async function restaurarSesionActivaSiHay_() {
+  var guardada = localStorage.getItem('sesion_activa');
+  if (!guardada) return false;
+  var datos = JSON.parse(guardada);
+  estado.token = datos.token;
+  estado.nombre = datos.nombre;
+  estado.grupoId = datos.grupoId;
+  estado.seccionId = datos.seccionId;
+  estado.anio = datos.anio;
+  estado.sesionId = datos.sesionId;
+  estado.tituloSesion = datos.tituloSesion;
+
+  document.getElementById('titulo-escaner').textContent = estado.tituloSesion;
+  mostrarVista('vista-escaner');
+  await descargarListaDeSeccion_();
+  await descargarMarcadosDeSesion_();
+  renderizarRoster_();
+  sincronizarCola_(1000);
+  return true;
 }
 
 function mostrarVista(id) {
@@ -52,12 +93,13 @@ async function llamarBackend_(body) {
 
 // --- Configuración del endpoint ---
 
-function cargarConfigInicial() {
-  if (endpointUrl_()) {
-    mostrarVista('vista-login');
-  } else {
+async function cargarConfigInicial() {
+  if (!endpointUrl_()) {
     mostrarVista('vista-config');
+    return;
   }
+  var restaurada = await restaurarSesionActivaSiHay_();
+  if (!restaurada) mostrarVista('vista-login');
 }
 
 document.getElementById('boton-guardar-endpoint').addEventListener('click', function () {
@@ -170,11 +212,28 @@ async function descargarListaDeSeccion_() {
     if (resultado.ok) {
       estado.roster = resultado.personas;
       localStorage.setItem('roster_cache', JSON.stringify(estado.roster));
+      return;
     }
   } catch (err) {
-    // Sin señal en este momento: se usa la última lista guardada, si hay.
-    var cache = localStorage.getItem('roster_cache');
-    if (cache) estado.roster = JSON.parse(cache);
+    // sin señal: cae al mismo respaldo de abajo
+  }
+  // Sin señal, o el servidor respondió con un error (ej. token vencido al
+  // restaurar la sesión tras un refresh): se usa la última lista guardada.
+  var cache = localStorage.getItem('roster_cache');
+  if (cache) estado.roster = JSON.parse(cache);
+}
+
+// Quién ya tiene marca en esta sesión (para no ofrecer "marcar" de nuevo a
+// quien ya está marcado) — se pide con señal al abrir/restaurar la sesión;
+// sin señal se sigue con lo que ya había en estado.marcados (las marcas
+// hechas en este mismo celular desde que se abrió la sesión no se pierden,
+// aunque no sepa de las que haya hecho otro celular).
+async function descargarMarcadosDeSesion_() {
+  try {
+    var resultado = await llamarBackend_({ action: 'real_marcados_sesion', token: estado.token, grupo_id: estado.grupoId, seccion_id: estado.seccionId, sesion_id: estado.sesionId });
+    if (resultado.ok) estado.marcados = resultado.marcados;
+  } catch (err) {
+    // sin señal: se queda con lo que ya tenía
   }
 }
 
@@ -207,7 +266,11 @@ document.getElementById('boton-abrir-sesion').addEventListener('click', async fu
       return;
     }
     estado.sesionId = resultado.sesionId;
-    document.getElementById('titulo-escaner').textContent = 'Sesión ' + resultado.numero + ' — ' + titulo;
+    estado.tituloSesion = 'Sesión ' + resultado.numero + ' — ' + titulo;
+    estado.marcados = [];
+    document.getElementById('titulo-escaner').textContent = estado.tituloSesion;
+    guardarSesionActiva_();
+    await descargarMarcadosDeSesion_();
     renderizarRoster_();
     mostrarVista('vista-escaner');
     sincronizarCola_(1000);
@@ -229,7 +292,13 @@ async function iniciarCamara_() {
   }
   try {
     var video = document.getElementById('video-camara');
-    estado.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    // Resolución más alta y enfoque continuo: ayuda a que el QR se lea más
+    // rápido y sin tener que acercar mucho el carné. Si el celular no
+    // soporta algún valor, el navegador lo ignora solo (son "ideal", no
+    // obligatorios).
+    estado.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: 'continuous' }
+    });
     video.srcObject = estado.stream;
     await video.play();
     estado.camaraActiva = true;
@@ -254,7 +323,7 @@ function detenerCamara_() {
 
 async function bucleEscaneo_(video, detector) {
   if (!estado.camaraActiva) return;
-  if (!estado.escaneoPendiente) {
+  if (!estado.verificandoCarne) {
     try {
       var codigos = await detector.detect(video);
       if (codigos.length > 0) {
@@ -267,9 +336,20 @@ async function bucleEscaneo_(video, detector) {
   requestAnimationFrame(function () { bucleEscaneo_(video, detector); });
 }
 
+// El carné trae el QR en mano: no hace falta que el agente confirme que es
+// esa persona con un toque — se marca directo apenas el servidor verifica la
+// firma, y se muestra el nombre un momento como aviso (no como pregunta).
+// Si la cámara vuelve a leer el MISMO carné segundos después (porque sigue
+// en el encuadre mientras el agente atiende a otra persona), se ignora en
+// vez de volver a marcar.
 async function manejarQrDetectado_(contenidoQr) {
-  var horaMarcaIso = new Date().toISOString(); // instante real del escaneo, no el de la confirmación ni el del envío
-  estado.escaneoPendiente = { horaMarcaIso: horaMarcaIso };
+  var ahora = Date.now();
+  if (contenidoQr === estado.ultimoQrLeido && (ahora - estado.ultimoQrLeidoEn) < 5000) return;
+  estado.ultimoQrLeido = contenidoQr;
+  estado.ultimoQrLeidoEn = ahora;
+
+  var horaMarcaIso = new Date().toISOString(); // instante real del escaneo, no el del envío
+  estado.verificandoCarne = true;
   try {
     var resultado = await llamarBackend_({
       action: 'real_verificar_carne', token: estado.token, grupo_id: estado.grupoId,
@@ -283,36 +363,33 @@ async function manejarQrDetectado_(contenidoQr) {
         persona_fuera_de_seccion: 'Esa persona no es de tu sección.'
       };
       document.getElementById('mensaje-escaner').textContent = mensajes[resultado.error] || 'No se pudo leer ese carné.';
-      estado.escaneoPendiente = null;
       return;
     }
-    mostrarConfirmacion_(resultado.personaId, resultado.nombre, horaMarcaIso);
+    if (estado.marcados.indexOf(resultado.personaId) !== -1) {
+      mostrarMarcado_(resultado.nombre + ' (ya estaba marcado)');
+      return;
+    }
+    encolarYSincronizar_(resultado.personaId, resultado.nombre, horaMarcaIso);
+    mostrarMarcado_(resultado.nombre);
   } catch (err) {
     // Sin señal: no se puede verificar la firma del carné contra el servidor
     // todavía (el PLAN exige verificarla ahí, nunca en el celular) — se
     // avisa en vez de marcar a ciegas.
     document.getElementById('mensaje-escaner').textContent = 'Sin señal: no se pudo verificar ese carné. Reintenta o usa "Buscar por apellido".';
-    estado.escaneoPendiente = null;
+  } finally {
+    estado.verificandoCarne = false;
   }
 }
 
-function mostrarConfirmacion_(personaId, nombre, horaMarcaIso) {
-  estado.escaneoPendiente = { personaId: personaId, nombre: nombre, horaMarcaIso: horaMarcaIso };
-  document.getElementById('nombre-confirmar').textContent = nombre;
-  document.getElementById('bloque-confirmar').classList.remove('oculto');
-}
-
-document.getElementById('boton-confirmar-marca').addEventListener('click', function () {
-  if (!estado.escaneoPendiente) return;
-  encolarYSincronizar_(estado.escaneoPendiente.personaId, estado.escaneoPendiente.nombre, estado.escaneoPendiente.horaMarcaIso);
-  cerrarConfirmacion_();
-});
-
-document.getElementById('boton-cancelar-marca').addEventListener('click', cerrarConfirmacion_);
-
-function cerrarConfirmacion_() {
-  estado.escaneoPendiente = null;
-  document.getElementById('bloque-confirmar').classList.add('oculto');
+var temporizadorMarcado_ = null;
+function mostrarMarcado_(texto) {
+  document.getElementById('mensaje-escaner').textContent = '';
+  document.getElementById('nombre-marcado').textContent = '✓ ' + texto;
+  document.getElementById('bloque-marcado').classList.remove('oculto');
+  clearTimeout(temporizadorMarcado_);
+  temporizadorMarcado_ = setTimeout(function () {
+    document.getElementById('bloque-marcado').classList.add('oculto');
+  }, 2200);
 }
 
 // --- Buscar por apellido (carné olvidado o perdido, PLAN GENERAL §5) ---
@@ -321,6 +398,7 @@ function renderizarRoster_(filtro) {
   var contenedor = document.getElementById('lista-pendientes-roster');
   contenedor.innerHTML = '';
   var lista = estado.roster.filter(function (p) {
+    if (estado.marcados.indexOf(p.personaId) !== -1) return false; // ya marcado: no ofrecerlo de nuevo
     return !filtro || p.nombre.toUpperCase().indexOf(filtro.toUpperCase()) !== -1;
   });
   lista.forEach(function (p) {
@@ -347,6 +425,8 @@ document.getElementById('campo-buscar-apellido').addEventListener('input', funct
 
 function encolarYSincronizar_(personaId, nombre, horaMarcaIso) {
   encolarMarca({ token: estado.token, sesionId: estado.sesionId, personaId: personaId, horaMarcaIso: horaMarcaIso });
+  if (estado.marcados.indexOf(personaId) === -1) estado.marcados.push(personaId);
+  renderizarRoster_(document.getElementById('campo-buscar-apellido').value);
   actualizarInfoPendientes_();
   mostrarEstadoGeneral('Marca de ' + nombre + ' en cola, enviando...');
   sincronizarCola_(1000);
@@ -380,6 +460,12 @@ async function sincronizarCola_(delay) {
       sincronizarCola_(1000);
       return;
     }
+    if (resultado.error === 'sin_permiso') {
+      // El token venció o se cerró sesión desde otro lado: no sirve seguir
+      // reintentando esta marca (ni las siguientes) hasta volver a entrar.
+      mostrarEstadoGeneral('Tu sesión venció. Vuelve a entrar con tu ID y clave; la marca pendiente se reintenta sola después.');
+      return;
+    }
     // Un error de permiso/dato (no de red) no se resuelve reintentando:
     // sacarla de la cola para no reintentar para siempre un error real.
     quitarDeLaCola(0);
@@ -411,6 +497,7 @@ document.getElementById('boton-cerrar-seccion').addEventListener('click', async 
       return;
     }
     mostrarEstadoGeneral('Sección cerrada.');
+    borrarSesionActiva_();
     mostrarVista('vista-abrir-sesion');
   } catch (err) {
     mensaje.textContent = 'Necesitas señal para cerrar la sección.';
@@ -426,7 +513,9 @@ document.getElementById('boton-salir').addEventListener('click', async function 
   }
   estado.token = null;
   estado.roster = [];
+  estado.marcados = [];
   localStorage.removeItem('roster_cache');
+  borrarSesionActiva_();
   mostrarVista('vista-login');
 });
 

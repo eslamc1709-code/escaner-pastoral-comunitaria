@@ -1,4 +1,4 @@
-var CACHE_NAME = 'escaner-real-v1';
+var CACHE_NAME = 'escaner-real-v2';
 // Sin './' en la lista: cache.addAll es todo-o-nada, y no todo hosting
 // estático sirve un directorio como si fuera su index.html — un solo 404
 // ahí tiraría abajo el cacheo completo del app shell. './index.html' ya
@@ -18,7 +18,7 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (nombres) {
       return Promise.all(nombres.filter(function (n) { return n !== CACHE_NAME; }).map(function (n) { return caches.delete(n); }));
-    })
+    }).then(function () { return self.clients.claim(); })
   );
 });
 

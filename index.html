@@ -15,7 +15,7 @@
     button { margin-top: 12px; cursor: pointer; }
     #estado-general { margin-top: 10px; padding: 8px; border-radius: 4px; background: #eef; font-size: 0.9rem; }
     #video-camara { width: 100%; background: #000; border-radius: 8px; }
-    #nombre-confirmar { font-size: 1.8rem; text-align: center; margin: 16px 0; font-weight: bold; }
+    #nombre-marcado { font-size: 1.8rem; text-align: center; margin: 16px 0; font-weight: bold; color: #0a0; }
     .fila-persona { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #ddd; }
     .fila-persona button { width: auto; padding: 6px 12px; margin: 0; }
     #lista-pendientes-roster { max-height: 240px; overflow-y: auto; }
@@ -69,10 +69,8 @@
     <button id="boton-iniciar-camara">Activar cámara</button>
     <button id="boton-detener-camara" class="oculto">Apagar cámara</button>
 
-    <div id="bloque-confirmar" class="oculto">
-      <p id="nombre-confirmar"></p>
-      <button id="boton-confirmar-marca">Confirmar — es esta persona</button>
-      <button id="boton-cancelar-marca" style="background:#eee;">No es, cancelar</button>
+    <div id="bloque-marcado" class="oculto">
+      <p id="nombre-marcado"></p>
     </div>
 
     <h2>¿No tiene carné? Buscar por apellido</h2>
