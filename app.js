@@ -203,7 +203,60 @@ async function despuesDeLogin_() {
     String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
 
   await descargarListaDeSeccion_();
+  await revisarSesionAbiertaHoy_();
   mostrarVista('vista-abrir-sesion');
+}
+
+// Si otro guía ya abrió una sesión hoy para esta sección, se ofrece unirse
+// a ella en vez de volver a escribir fecha/título/clase/hora — evita que,
+// por una diferencia de texto, se cree una sesión separada para el mismo
+// encuentro real y la asistencia quede partida en dos sesiones distintas.
+async function revisarSesionAbiertaHoy_() {
+  var bloque = document.getElementById('bloque-sesion-existente');
+  try {
+    var resultado = await llamarBackend_({ action: 'real_sesion_abierta_hoy', token: estado.token, grupo_id: estado.grupoId, seccion_id: estado.seccionId });
+    if (!resultado.ok || !resultado.hay) {
+      bloque.classList.add('oculto');
+      return;
+    }
+    document.getElementById('texto-sesion-existente').textContent =
+      'Ya hay una sesión de hoy abierta: "' + resultado.titulo + '". Únete en vez de abrir una nueva, para no separar la asistencia.';
+    bloque.dataset.sesionId = resultado.sesionId;
+    bloque.dataset.titulo = 'Sesión ' + resultado.numero + ' — ' + resultado.titulo;
+    bloque.classList.remove('oculto');
+
+    // Si de todos modos llenan el formulario de abajo, que quede
+    // precargado con los mismos datos: así, aunque ignoren el botón de
+    // unirse, fase2SesionReusable_ (por título+fecha+sección) cae en la
+    // MISMA sesión en vez de crear una nueva por una diferencia de texto.
+    document.getElementById('campo-sesion-fecha').value = String(resultado.fecha).slice(0, 10);
+    document.getElementById('campo-sesion-titulo').value = resultado.titulo;
+    document.getElementById('campo-sesion-clase').value = resultado.clase;
+    if (resultado.horaCitacion) {
+      document.getElementById('campo-sesion-hora').value = String(resultado.horaCitacion).slice(11, 16);
+    }
+  } catch (err) {
+    // sin señal: no se puede saber si hay una sesión abierta — se sigue
+    // con el formulario normal, sin bloquear por esto.
+    bloque.classList.add('oculto');
+  }
+}
+
+document.getElementById('boton-unirse-sesion').addEventListener('click', async function () {
+  var bloque = document.getElementById('bloque-sesion-existente');
+  await entrarAEscanear_(bloque.dataset.sesionId, bloque.dataset.titulo);
+});
+
+async function entrarAEscanear_(sesionId, tituloSesion) {
+  estado.sesionId = sesionId;
+  estado.tituloSesion = tituloSesion;
+  estado.marcados = [];
+  document.getElementById('titulo-escaner').textContent = tituloSesion;
+  guardarSesionActiva_();
+  await descargarMarcadosDeSesion_();
+  renderizarRoster_();
+  mostrarVista('vista-escaner');
+  sincronizarCola_(1000);
 }
 
 async function descargarListaDeSeccion_() {
@@ -265,15 +318,7 @@ document.getElementById('boton-abrir-sesion').addEventListener('click', async fu
       mensaje.textContent = mensajes[resultado.error] || 'No se pudo abrir la sesión.';
       return;
     }
-    estado.sesionId = resultado.sesionId;
-    estado.tituloSesion = 'Sesión ' + resultado.numero + ' — ' + titulo;
-    estado.marcados = [];
-    document.getElementById('titulo-escaner').textContent = estado.tituloSesion;
-    guardarSesionActiva_();
-    await descargarMarcadosDeSesion_();
-    renderizarRoster_();
-    mostrarVista('vista-escaner');
-    sincronizarCola_(1000);
+    await entrarAEscanear_(resultado.sesionId, 'Sesión ' + resultado.numero + ' — ' + titulo);
   } catch (err) {
     mensaje.textContent = 'No se pudo conectar para abrir la sesión. Necesitas señal para este paso.';
   }
