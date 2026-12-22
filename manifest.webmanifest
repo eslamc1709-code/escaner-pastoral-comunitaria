@@ -1,0 +1,9 @@
+{
+  "name": "Escáner Pastoral Comunitaria",
+  "short_name": "Escáner PC",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#1a3a5c",
+  "theme_color": "#1a3a5c",
+  "orientation": "portrait"
+}

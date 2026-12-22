@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Escáner Pastoral Comunitaria</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1a3a5c">
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; max-width: 480px; margin-left: auto; margin-right: auto; }
+    h1 { font-size: 1.1rem; }
+    .oculto { display: none; }
+    label { display: block; margin-top: 10px; font-size: 0.9rem; }
+    input, select, button { font-size: 1rem; padding: 8px; width: 100%; box-sizing: border-box; margin-top: 4px; }
+    button { margin-top: 12px; cursor: pointer; }
+    #estado-general { margin-top: 10px; padding: 8px; border-radius: 4px; background: #eef; font-size: 0.9rem; }
+    #video-camara { width: 100%; background: #000; border-radius: 8px; }
+    #nombre-confirmar { font-size: 1.8rem; text-align: center; margin: 16px 0; font-weight: bold; }
+    .fila-persona { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #ddd; }
+    .fila-persona button { width: auto; padding: 6px 12px; margin: 0; }
+    #lista-pendientes-roster { max-height: 240px; overflow-y: auto; }
+    .error { color: #a00; }
+  </style>
+</head>
+<body>
+
+  <div id="vista-config">
+    <h1>Escáner — configuración</h1>
+    <label>Dirección del Web App (URL /exec de Apps Script)
+      <input id="campo-endpoint" placeholder="https://script.google.com/macros/s/.../exec">
+    </label>
+    <button id="boton-guardar-endpoint">Guardar</button>
+  </div>
+
+  <div id="vista-login" class="oculto">
+    <h1>Escáner — Pastoral Comunitaria</h1>
+    <label>ID <input id="campo-login-id" inputmode="numeric"></label>
+    <label>Clave <input id="campo-login-clave" type="password"></label>
+    <button id="boton-login">Entrar</button>
+    <p id="mensaje-login" class="error"></p>
+    <button id="boton-cambiar-endpoint" type="button" style="background:none;border:1px solid #ccc;">Cambiar dirección del Web App</button>
+  </div>
+
+  <div id="vista-selector" class="oculto">
+    <h1>¿Con qué cargo entras?</h1>
+    <div id="lista-selector"></div>
+  </div>
+
+  <div id="vista-abrir-sesion" class="oculto">
+    <h1>Abrir sesión de hoy</h1>
+    <p id="encabezado-grupo-seccion"></p>
+    <label>Fecha <input id="campo-sesion-fecha" type="date"></label>
+    <label>Título <input id="campo-sesion-titulo" placeholder="Tema o nombre del encuentro"></label>
+    <label>Tipo
+      <select id="campo-sesion-clase">
+        <option value="tema">Tema (clase)</option>
+        <option value="encuentro">Encuentro</option>
+      </select>
+    </label>
+    <label>Hora de citación <input id="campo-sesion-hora" type="time"></label>
+    <button id="boton-abrir-sesion">Abrir sesión</button>
+    <p id="mensaje-abrir-sesion" class="error"></p>
+  </div>
+
+  <div id="vista-escaner" class="oculto">
+    <h1 id="titulo-escaner">Escaneando</h1>
+    <p id="pendientes-info"></p>
+    <video id="video-camara" autoplay playsinline muted></video>
+    <button id="boton-iniciar-camara">Activar cámara</button>
+    <button id="boton-detener-camara" class="oculto">Apagar cámara</button>
+
+    <div id="bloque-confirmar" class="oculto">
+      <p id="nombre-confirmar"></p>
+      <button id="boton-confirmar-marca">Confirmar — es esta persona</button>
+      <button id="boton-cancelar-marca" style="background:#eee;">No es, cancelar</button>
+    </div>
+
+    <h2>¿No tiene carné? Buscar por apellido</h2>
+    <input id="campo-buscar-apellido" placeholder="Escribe el apellido">
+    <div id="lista-pendientes-roster"></div>
+
+    <button id="boton-cerrar-seccion" style="background:#fdd;">Cerrar sección (quien no tiene marca queda F)</button>
+    <button id="boton-salir" type="button" style="background:none;border:1px solid #ccc;">Salir</button>
+    <p id="mensaje-escaner" class="error"></p>
+  </div>
+
+  <p id="estado-general"></p>
+
+  <script src="queue.js"></script>
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js');
+    }
+  </script>
+</body>
+</html>
