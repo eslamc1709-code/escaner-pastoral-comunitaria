@@ -27,6 +27,7 @@ var estado = {
   verificandoCarne: false, // solo mientras espera la respuesta de real_verificar_carne
   ultimoQrLeido: null,
   ultimoQrLeidoEn: 0,
+  ultimoNombreLeido: '',
   camaraActiva: false,
   stream: null
 };
@@ -363,9 +364,9 @@ async function despuesDeLogin_() {
 
     // Revisión final (auditoría 22 dic 2026): si el token anterior venció con
     // marcas todavía en cola, este login acaba de conseguir uno nuevo — sin
-    // esto, el mensaje de sincronizarCola_ ("vuelve a entrar... se reintenta
-    // sola después") era falso: nada volvía a intentar la cola hasta la
-    // próxima vez que alguien marcara a mano.
+    // esto, nada volvía a intentar la cola hasta la próxima vez que alguien
+    // marcara a mano (ver sincronizarCola_: el error sin_permiso no
+    // reintenta solo, por diseño — necesita este login).
     sincronizarCola_(1000);
   });
 }
@@ -561,7 +562,14 @@ async function bucleEscaneo_(video, detector) {
 // vez de volver a marcar.
 async function manejarQrDetectado_(contenidoQr) {
   var ahora = Date.now();
-  if (contenidoQr === estado.ultimoQrLeido && (ahora - estado.ultimoQrLeidoEn) < 5000) return;
+  if (contenidoQr === estado.ultimoQrLeido && (ahora - estado.ultimoQrLeidoEn) < 5000) {
+    // Se ignora la relectura, pero sin avisar nada el agente no veía ninguna
+    // señal en esta ventana (el banner de mostrarMarcado_ ya se había
+    // ocultado a los 2.2s): parecía que el escáner no detectó el carné y
+    // volvía a intentar sin necesidad (auditoría 24 dic 2026).
+    if (estado.ultimoNombreLeido) mostrarMarcado_(estado.ultimoNombreLeido + ' (ya leído, espera un momento)');
+    return;
+  }
   estado.ultimoQrLeido = contenidoQr;
   estado.ultimoQrLeidoEn = ahora;
 
@@ -582,6 +590,7 @@ async function manejarQrDetectado_(contenidoQr) {
       document.getElementById('mensaje-escaner').textContent = mensajes[resultado.error] || 'No se pudo leer ese carné.';
       return;
     }
+    estado.ultimoNombreLeido = resultado.nombre;
     if (estado.marcados.indexOf(resultado.personaId) !== -1) {
       mostrarMarcado_(resultado.nombre + ' (ya estaba marcado)');
       return;
@@ -661,7 +670,12 @@ async function sincronizarCola_(delay) {
   if (pendientes.length === 0) return;
 
   if (delay >= 8000) {
-    mostrarEstadoGeneral('Hay mucha gente marcando a la vez. Tu marca sigue en cola, espera unos minutos.');
+    // El reintento con espera creciente (ver el catch de abajo) solo se
+    // dispara por un error de RED (sin señal), nunca por otro agente
+    // marcando a la vez — el mensaje anterior le echaba la culpa a "mucha
+    // gente" cuando la causa real casi siempre es falta de conexión
+    // (auditoría 24 dic 2026).
+    mostrarEstadoGeneral('Sin conexión por ahora. Tu marca sigue en cola y se reintenta sola; revisa tu señal.');
   }
 
   var marca = pendientes[0];
@@ -689,7 +703,13 @@ async function sincronizarCola_(delay) {
     if (resultado.error === 'sin_permiso') {
       // El token venció o se cerró sesión desde otro lado: no sirve seguir
       // reintentando esta marca (ni las siguientes) hasta volver a entrar.
-      mostrarEstadoGeneral('Tu sesión venció. Vuelve a entrar con tu ID y clave; la marca pendiente se reintenta sola después.');
+      // La marca se queda en la cola (no se descarta), pero nada la
+      // reintenta sola: sin un login explícito en esta pestaña, estado.token
+      // nunca cambia y la cola se queda esperando para siempre. El mensaje
+      // anterior ("se reintenta sola después") prometía un reintento
+      // automático que no existía — podía perderse una marca de asistencia
+      // en silencio si el agente no volvía a entrar (auditoría 24 dic 2026).
+      mostrarEstadoGeneral('Tu sesión venció. Vuelve a entrar con tu ID y clave para que la marca pendiente se envíe — no se enviará sola.');
       return;
     }
     // Un error de permiso/dato (no de red) no se resuelve reintentando:
@@ -711,14 +731,20 @@ async function sincronizarCola_(delay) {
 
 document.getElementById('boton-cerrar-seccion').addEventListener('click', async function () {
   var mensaje = document.getElementById('mensaje-escaner');
+  var boton = this;
   if (listaPendientes().length > 0) {
     mensaje.textContent = 'Todavía hay marcas por enviar. Espera a que terminen de enviarse antes de cerrar.';
     return;
   }
   if (!confirm('¿Cerrar esta sección? Quien no tenga marca quedará con falta (F).')) return;
+  // Sin deshabilitar el botón durante el await, un segundo clic (o un toque
+  // doble en el celular) antes de que responda el servidor disparaba dos
+  // real_cerrar_sesion para la misma sesión (auditoría 24 dic 2026).
+  boton.disabled = true;
   try {
     var resultado = await llamarBackend_({ action: 'real_cerrar_sesion', token: estado.token, sesion_id: estado.sesionId });
     if (!resultado.ok) {
+      boton.disabled = false;
       mensaje.textContent = 'No se pudo cerrar la sesión.';
       return;
     }
@@ -726,7 +752,9 @@ document.getElementById('boton-cerrar-seccion').addEventListener('click', async 
     borrarSesionActiva_();
     detenerRefrescoMarcados_();
     mostrarVista('vista-abrir-sesion');
+    boton.disabled = false;
   } catch (err) {
+    boton.disabled = false;
     mensaje.textContent = 'Necesitas señal para cerrar la sección.';
   }
 });
