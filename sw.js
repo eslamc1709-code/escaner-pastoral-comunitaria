@@ -1,4 +1,4 @@
-var CACHE_NAME = 'escaner-real-v5';
+var CACHE_NAME = 'escaner-real-v6';
 // Sin './' en la lista: cache.addAll es todo-o-nada, y no todo hosting
 // estático sirve un directorio como si fuera su index.html — un solo 404
 // ahí tiraría abajo el cacheo completo del app shell. './index.html' ya
