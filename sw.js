@@ -1,9 +1,9 @@
-var CACHE_NAME = 'escaner-real-v3';
+var CACHE_NAME = 'escaner-real-v4';
 // Sin './' en la lista: cache.addAll es todo-o-nada, y no todo hosting
 // estático sirve un directorio como si fuera su index.html — un solo 404
 // ahí tiraría abajo el cacheo completo del app shell. './index.html' ya
 // cubre el mismo contenido (start_url del manifest apunta ahí también).
-var ARCHIVOS = ['./index.html', './app.js', './queue.js', './manifest.webmanifest'];
+var ARCHIVOS = ['./index.html', './app.js', './queue.js', './pinLocal.js', './manifest.webmanifest'];
 
 self.addEventListener('install', function (event) {
   event.waitUntil(

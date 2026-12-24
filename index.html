@@ -5,21 +5,57 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Escáner Pastoral Comunitaria</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#1a3a5c">
+  <meta name="theme-color" content="#0A100E">
   <style>
-    body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; max-width: 480px; margin-left: auto; margin-right: auto; }
-    h1 { font-size: 1.1rem; }
+    /* Mismos tokens que src/Index.html (Propuesta C · Nocturno); ver
+       "7. DISEÑO DE LA APP.md" y "7b. MAQUETA.html". */
+    :root {
+      --tinta: #E9EEEC; --tinta-2: #93A29D; --tinta-3: #7C8C86;
+      --piedra: #0A100E; --superficie: #111917; --alza: #16201D;
+      --filete: #24322E; --filete-2: #1B2723;
+      --marca: #C8374B; --marca-t: #EB6F82; --falta: #9A2236; --acero: #6FA39A; --bronce: #D08C4A;
+      --sans: Bahnschrift, "Barlow Semi Condensed", "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+      --mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, ui-monospace, monospace;
+      color-scheme: dark;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --tinta: #1B2421; --tinta-2: #59675F; --tinta-3: #5E6B63;
+        --piedra: #F1EEE6; --superficie: #FBF9F4; --alza: #F5F2EA;
+        --filete: #D5D0C4; --filete-2: #E6E2D7;
+        --marca: #A3283B; --marca-t: #A3283B; --falta: #8E1F31; --acero: #2F6F66; --bronce: #8F5A1E;
+        color-scheme: light;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      font: 14px/1.5 var(--sans); color: var(--tinta); background: var(--piedra);
+      margin: 0; padding: 16px; max-width: 480px; margin-left: auto; margin-right: auto;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1 { font-size: 16px; font-weight: 600; letter-spacing: .02em; margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--filete); }
+    h2 { font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--tinta-2); margin: 18px 0 8px; }
     .oculto { display: none; }
-    label { display: block; margin-top: 10px; font-size: 0.9rem; }
-    input, select, button { font-size: 1rem; padding: 8px; width: 100%; box-sizing: border-box; margin-top: 4px; }
-    button { margin-top: 12px; cursor: pointer; }
-    #estado-general { margin-top: 10px; padding: 8px; border-radius: 4px; background: #eef; font-size: 0.9rem; }
-    #video-camara { width: 100%; background: #000; border-radius: 8px; }
-    #nombre-marcado { font-size: 1.8rem; text-align: center; margin: 16px 0; font-weight: bold; color: #0a0; }
-    .fila-persona { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #ddd; }
+    label { display: block; margin-top: 10px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--tinta-2); font-weight: 500; }
+    input, select, button {
+      font: 14px/1.3 var(--sans); padding: 8px 10px; width: 100%; margin-top: 4px;
+      color: var(--tinta); background: var(--superficie); border: 1px solid var(--filete);
+    }
+    input:focus, select:focus { outline: 0; border-color: var(--marca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 18%, transparent); }
+    button { margin-top: 12px; cursor: pointer; font-weight: 500; transition: border-color .12s, background .12s; }
+    button:hover { border-color: var(--tinta-3); background: var(--alza); }
+    .btn-primario { background: var(--marca); border-color: var(--marca); color: #fff; font-weight: 600; }
+    .btn-primario:hover { background: color-mix(in srgb, var(--marca) 85%, #000); }
+    .btn-fantasma { background: none; border: 1px solid var(--filete); }
+    .btn-peligro { background: color-mix(in srgb, var(--falta) 16%, var(--superficie)); border-color: var(--falta); color: var(--marca-t); }
+    #estado-general { margin-top: 10px; padding: 8px 10px; background: var(--alza); border-left: 3px solid var(--acero); font-size: 12.5px; color: var(--tinta-2); }
+    #bloque-sesion-existente { background: color-mix(in srgb, var(--acero) 10%, var(--superficie)); border: 1px solid var(--acero); padding: 10px; margin-top: 10px; }
+    #video-camara { width: 100%; background: #000; border: 1px solid var(--filete); }
+    #nombre-marcado { font-size: 1.7rem; text-align: center; margin: 16px 0; font-weight: 700; color: var(--acero); text-transform: uppercase; }
+    .fila-persona { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--filete-2); }
     .fila-persona button { width: auto; padding: 6px 12px; margin: 0; }
     #lista-pendientes-roster { max-height: 240px; overflow-y: auto; }
-    .error { color: #a00; }
+    .error { color: var(--marca-t); margin-top: 6px; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -29,16 +65,16 @@
     <label>Dirección del Web App (URL /exec de Apps Script)
       <input id="campo-endpoint" placeholder="https://script.google.com/macros/s/.../exec">
     </label>
-    <button id="boton-guardar-endpoint">Guardar</button>
+    <button id="boton-guardar-endpoint" class="btn-primario">Guardar</button>
   </div>
 
   <div id="vista-login" class="oculto">
     <h1>Escáner — Pastoral Comunitaria</h1>
     <label>ID <input id="campo-login-id" inputmode="numeric"></label>
     <label>Clave <input id="campo-login-clave" type="password"></label>
-    <button id="boton-login">Entrar</button>
+    <button id="boton-login" class="btn-primario">Entrar</button>
     <p id="mensaje-login" class="error"></p>
-    <button id="boton-cambiar-endpoint" type="button" style="background:none;border:1px solid #ccc;">Cambiar dirección del Web App</button>
+    <button id="boton-cambiar-endpoint" type="button" class="btn-fantasma">Cambiar dirección del Web App</button>
   </div>
 
   <div id="vista-selector" class="oculto">
@@ -46,12 +82,30 @@
     <div id="lista-selector"></div>
   </div>
 
+  <div id="vista-pin-configurar" class="oculto">
+    <h1>Configura un PIN para este celular</h1>
+    <p>Es una capa extra por si alguien más toma este celular sin tu clave. No reemplaza tu clave real, y se vuelve a pedir cada vez que entras con tu ID y clave.</p>
+    <label>PIN nuevo (4 dígitos) <input id="campo-pin-nuevo" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+    <label>Confirma el PIN <input id="campo-pin-confirmar" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+    <button id="boton-pin-guardar" class="btn-primario">Guardar PIN</button>
+    <p id="mensaje-pin-configurar" class="error"></p>
+  </div>
+
+  <div id="vista-pin-bloqueo" class="oculto">
+    <h1>Celular bloqueado</h1>
+    <p>Hay una sesión guardada en este celular. Ingresa el PIN de este dispositivo para continuar.</p>
+    <label>PIN <input id="campo-pin-desbloquear" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+    <button id="boton-pin-desbloquear" class="btn-primario">Desbloquear</button>
+    <p id="mensaje-pin-bloqueo" class="error"></p>
+    <button id="boton-pin-olvide" type="button" class="btn-fantasma">Olvidé mi PIN (requiere ID y clave reales)</button>
+  </div>
+
   <div id="vista-abrir-sesion" class="oculto">
     <h1>Abrir sesión de hoy</h1>
     <p id="encabezado-grupo-seccion"></p>
-    <div id="bloque-sesion-existente" class="oculto" style="background:#eef;border:1px solid #99c;padding:10px;border-radius:6px;margin-top:10px;">
+    <div id="bloque-sesion-existente" class="oculto">
       <p id="texto-sesion-existente"></p>
-      <button id="boton-unirse-sesion">Unirme a esta sesión</button>
+      <button id="boton-unirse-sesion" class="btn-primario">Unirme a esta sesión</button>
     </div>
     <label>Fecha <input id="campo-sesion-fecha" type="date"></label>
     <label>Título <input id="campo-sesion-titulo" placeholder="Tema o nombre del encuentro"></label>
@@ -62,7 +116,7 @@
       </select>
     </label>
     <label>Hora de citación <input id="campo-sesion-hora" type="time"></label>
-    <button id="boton-abrir-sesion">Abrir sesión</button>
+    <button id="boton-abrir-sesion" class="btn-primario">Abrir sesión</button>
     <p id="mensaje-abrir-sesion" class="error"></p>
   </div>
 
@@ -70,7 +124,7 @@
     <h1 id="titulo-escaner">Escaneando</h1>
     <p id="pendientes-info"></p>
     <video id="video-camara" autoplay playsinline muted></video>
-    <button id="boton-iniciar-camara">Activar cámara</button>
+    <button id="boton-iniciar-camara" class="btn-primario">Activar cámara</button>
     <button id="boton-detener-camara" class="oculto">Apagar cámara</button>
 
     <div id="bloque-marcado" class="oculto">
@@ -81,14 +135,15 @@
     <input id="campo-buscar-apellido" placeholder="Escribe el apellido">
     <div id="lista-pendientes-roster"></div>
 
-    <button id="boton-cerrar-seccion" style="background:#fdd;">Cerrar sección (quien no tiene marca queda F)</button>
-    <button id="boton-salir" type="button" style="background:none;border:1px solid #ccc;">Salir</button>
+    <button id="boton-cerrar-seccion" class="btn-peligro">Cerrar sección (quien no tiene marca queda F)</button>
+    <button id="boton-salir" type="button" class="btn-fantasma">Salir</button>
     <p id="mensaje-escaner" class="error"></p>
   </div>
 
   <p id="estado-general"></p>
 
   <script src="queue.js"></script>
+  <script src="pinLocal.js"></script>
   <script src="app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

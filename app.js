@@ -63,13 +63,26 @@ async function restaurarSesionActivaSiHay_() {
   estado.sesionId = datos.sesionId;
   estado.tituloSesion = datos.tituloSesion;
 
-  document.getElementById('titulo-escaner').textContent = estado.tituloSesion;
-  mostrarVista('vista-escaner');
-  await descargarListaDeSeccion_();
-  await descargarMarcadosDeSesion_();
-  renderizarRoster_();
-  sincronizarCola_(1000);
-  iniciarRefrescoMarcados_();
+  var continuarRestaurando_ = async function () {
+    document.getElementById('titulo-escaner').textContent = estado.tituloSesion;
+    mostrarVista('vista-escaner');
+    await descargarListaDeSeccion_();
+    await descargarMarcadosDeSesion_();
+    renderizarRoster_();
+    sincronizarCola_(1000);
+    iniciarRefrescoMarcados_();
+  };
+
+  // Antes de mostrar cualquier dato de la sesión guardada (grupo, sección,
+  // roster), pide el PIN de este dispositivo. Una sesión guardada de antes
+  // de que existiera esta protección (o la primera vez en este celular) no
+  // tiene PIN todavía: se le pide configurar uno ahora, no se restaura sin
+  // protección por ese hueco de migración.
+  if (pinLocalHashGuardado_()) {
+    pedirDesbloqueoPin_(continuarRestaurando_);
+  } else {
+    pedirConfigurarPin_(continuarRestaurando_);
+  }
   return true;
 }
 
@@ -92,10 +105,126 @@ function detenerRefrescoMarcados_() {
 }
 
 function mostrarVista(id) {
-  ['vista-config', 'vista-login', 'vista-selector', 'vista-abrir-sesion', 'vista-escaner'].forEach(function (otro) {
+  ['vista-config', 'vista-login', 'vista-selector', 'vista-pin-configurar', 'vista-pin-bloqueo', 'vista-abrir-sesion', 'vista-escaner'].forEach(function (otro) {
     document.getElementById(otro).classList.toggle('oculto', otro !== id);
   });
 }
+
+// --- PIN local del celular: capa de conveniencia, nunca reemplaza la clave
+// real ni se manda al servidor (ver pinLocal.js para la decisión pura y su
+// porqué). Guarda solo un hash + un contador de intentos, ambos en
+// localStorage de este mismo dispositivo. ---
+
+function pinLocalHashGuardado_() {
+  return localStorage.getItem('pin_local_hash');
+}
+
+function pinLocalIntentosFallidos_() {
+  return parseInt(localStorage.getItem('pin_local_intentos') || '0', 10);
+}
+
+function pinLocalRegistrarIntentoFallido_() {
+  localStorage.setItem('pin_local_intentos', String(pinLocalIntentosFallidos_() + 1));
+}
+
+function pinLocalLimpiarIntentos_() {
+  localStorage.setItem('pin_local_intentos', '0');
+}
+
+function pinLocalGuardar_(pin) {
+  localStorage.setItem('pin_local_hash', pinLocalHash(pin));
+  pinLocalLimpiarIntentos_();
+}
+
+function pinLocalOlvidar_() {
+  localStorage.removeItem('pin_local_hash');
+  pinLocalLimpiarIntentos_();
+}
+
+// Guarda qué hacer después de configurar/desbloquear el PIN — nunca se
+// persiste (es una referencia a función en memoria, válida solo durante esta
+// carga de página).
+var pinContinuarDespues_ = null;
+
+// Login real recién verificado contra el servidor, o sesión restaurada de
+// antes de que existiera esta función: momento natural para (re)configurar
+// el PIN de este dispositivo — "quien tiene el celular ahora mismo" acaba de
+// demostrar que tiene la clave real, o se le pide ponerle PIN antes de ver
+// datos de una sesión guardada que nunca tuvo uno.
+function pedirConfigurarPin_(continuarDespues) {
+  pinContinuarDespues_ = continuarDespues;
+  document.getElementById('campo-pin-nuevo').value = '';
+  document.getElementById('campo-pin-confirmar').value = '';
+  document.getElementById('mensaje-pin-configurar').textContent = '';
+  mostrarVista('vista-pin-configurar');
+}
+
+document.getElementById('boton-pin-guardar').addEventListener('click', function () {
+  var nuevo = document.getElementById('campo-pin-nuevo').value.trim();
+  var confirmar = document.getElementById('campo-pin-confirmar').value.trim();
+  var mensaje = document.getElementById('mensaje-pin-configurar');
+  if (!pinLocalFormatoValido(nuevo)) {
+    mensaje.textContent = 'El PIN debe tener exactamente 4 dígitos.';
+    return;
+  }
+  if (nuevo !== confirmar) {
+    mensaje.textContent = 'Los dos PIN no coinciden.';
+    return;
+  }
+  pinLocalGuardar_(nuevo);
+  var continuar = pinContinuarDespues_;
+  pinContinuarDespues_ = null;
+  if (continuar) continuar();
+});
+
+// Pantalla de bloqueo al restaurar una sesión guardada: pide el PIN de este
+// dispositivo ANTES de mostrar grupo/sección/roster. Un PIN incorrecto
+// repetido NUNCA borra la sesión guardada ni la cola de marcas pendientes
+// (eso sería perder trabajo real sin señal) — solo deja la pantalla
+// bloqueada hasta el PIN correcto o hasta "Olvidé mi PIN".
+function pedirDesbloqueoPin_(continuarDespues) {
+  pinContinuarDespues_ = continuarDespues;
+  document.getElementById('campo-pin-desbloquear').value = '';
+  var mensaje = document.getElementById('mensaje-pin-bloqueo');
+  mensaje.textContent = pinLocalDebeBloquear(pinLocalIntentosFallidos_())
+    ? 'Demasiados intentos. Usa "Olvidé mi PIN" para entrar con tu ID y clave.'
+    : '';
+  mostrarVista('vista-pin-bloqueo');
+}
+
+document.getElementById('boton-pin-desbloquear').addEventListener('click', function () {
+  var ingresado = document.getElementById('campo-pin-desbloquear').value.trim();
+  var mensaje = document.getElementById('mensaje-pin-bloqueo');
+  if (pinLocalDebeBloquear(pinLocalIntentosFallidos_())) {
+    mensaje.textContent = 'Demasiados intentos. Usa "Olvidé mi PIN" para entrar con tu ID y clave.';
+    return;
+  }
+  if (pinLocalVerificar(pinLocalHashGuardado_(), ingresado)) {
+    pinLocalLimpiarIntentos_();
+    var continuar = pinContinuarDespues_;
+    pinContinuarDespues_ = null;
+    if (continuar) continuar();
+    return;
+  }
+  pinLocalRegistrarIntentoFallido_();
+  var restantes = PIN_LOCAL_MAX_INTENTOS - pinLocalIntentosFallidos_();
+  mensaje.textContent = restantes > 0
+    ? ('PIN incorrecto. Te quedan ' + restantes + ' intento(s).')
+    : 'Demasiados intentos. Usa "Olvidé mi PIN" para entrar con tu ID y clave.';
+});
+
+// "Olvidé mi PIN" nunca salta el PIN sin credenciales reales: borra el PIN
+// de este dispositivo (para poder configurar uno nuevo luego) y manda a un
+// login real de ID+clave contra el servidor — nunca deja continuar sin eso.
+// No borra la sesión guardada ni la cola: si es la misma persona, al volver
+// a entrar con su clave real puede "Unirme a esta sesión" (ver
+// revisarSesionAbiertaHoy_) y seguir sin perder nada.
+document.getElementById('boton-pin-olvide').addEventListener('click', function () {
+  pinLocalOlvidar_();
+  pinContinuarDespues_ = null;
+  document.getElementById('mensaje-login').textContent = '';
+  mostrarVista('vista-login');
+});
 
 function mostrarEstadoGeneral(texto) {
   document.getElementById('estado-general').textContent = texto;
@@ -214,16 +343,31 @@ async function despuesDeLogin_() {
   estado.seccionId = resultado.datos.seccionId === null ? '' : resultado.datos.seccionId;
   estado.anio = new Date().getFullYear();
 
-  document.getElementById('encabezado-grupo-seccion').textContent =
-    resultado.datos.grupo + (estado.seccionId ? ' — sección ' + estado.seccionId : ' — todo el grupo');
-  var ahora = new Date();
-  document.getElementById('campo-sesion-fecha').value = ahora.toISOString().slice(0, 10);
-  document.getElementById('campo-sesion-hora').value =
-    String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
+  // Login real recién verificado contra el servidor: momento natural para
+  // (re)configurar el PIN de este dispositivo — "quien tiene el celular
+  // ahora mismo" acaba de demostrar que tiene la clave real. Se pide
+  // siempre, aunque ya hubiera un PIN de antes (mismo criterio: un login
+  // real es el único momento en que de verdad sabemos quién tiene el
+  // celular en este instante).
+  pedirConfigurarPin_(async function () {
+    document.getElementById('encabezado-grupo-seccion').textContent =
+      resultado.datos.grupo + (estado.seccionId ? ' — sección ' + estado.seccionId : ' — todo el grupo');
+    var ahora = new Date();
+    document.getElementById('campo-sesion-fecha').value = ahora.toISOString().slice(0, 10);
+    document.getElementById('campo-sesion-hora').value =
+      String(ahora.getHours()).padStart(2, '0') + ':' + String(ahora.getMinutes()).padStart(2, '0');
 
-  await descargarListaDeSeccion_();
-  await revisarSesionAbiertaHoy_();
-  mostrarVista('vista-abrir-sesion');
+    await descargarListaDeSeccion_();
+    await revisarSesionAbiertaHoy_();
+    mostrarVista('vista-abrir-sesion');
+
+    // Revisión final (auditoría 22 dic 2026): si el token anterior venció con
+    // marcas todavía en cola, este login acaba de conseguir uno nuevo — sin
+    // esto, el mensaje de sincronizarCola_ ("vuelve a entrar... se reintenta
+    // sola después") era falso: nada volvía a intentar la cola hasta la
+    // próxima vez que alguien marcara a mano.
+    sincronizarCola_(1000);
+  });
 }
 
 // Si otro guía ya abrió una sesión hoy para esta sección, se ofrece unirse
@@ -522,8 +666,17 @@ async function sincronizarCola_(delay) {
 
   var marca = pendientes[0];
   try {
+    // Revisión final (auditoría 22 dic 2026): se manda estado.token (el
+    // vigente ahora mismo), nunca marca.token (el que estaba al encolar).
+    // Si el token de 12h vence mientras la marca sigue en cola —el
+    // escenario "sin señal" que esta cola existe para resolver— con
+    // marca.token esa marca (y toda la cola detrás, FIFO) quedaba
+    // bloqueada para siempre, incluso después de volver a entrar: el
+    // nuevo token nunca llegaba a los objetos ya guardados en
+    // localStorage. Con estado.token, un re-login sí la desbloquea
+    // (ver despuesDeLogin_, que ahora reintenta la cola al entrar).
     var resultado = await llamarBackend_({
-      action: 'real_marcar', token: marca.token, sesion_id: marca.sesionId,
+      action: 'real_marcar', token: estado.token, sesion_id: marca.sesionId,
       persona_id: marca.personaId, hora_marca_iso: marca.horaMarcaIso
     });
     if (resultado.ok) {
